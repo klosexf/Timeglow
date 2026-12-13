@@ -93,3 +93,14 @@ bash scripts/test-website-icons.sh
 `--verify-monitoring --verification-performance` 在隔离库执行约 165 秒的统计页、关闭窗口、暂停、恢复序列，输出各阶段时间与暂停前后区间总量。该模式单独关闭闲置排除，避免操作者输入影响性能对比，不修改 Development 或正式库设置。
 
 本地 `verification/` 为开发验证记录，按仓库的 `.gitignore` 不纳入版本控制。
+
+## 发布带应用内更新的版本
+
+正式版通过 [Sparkle](https://sparkle-project.org/documentation/) 读取 [最新版本的签名清单](https://github.com/klosexf/Timeglow/releases/latest/download/appcast.xml)。Debug 和隔离验证模式不启动更新器。严格递增 Xcode 的构建号，展示版本和标签分别采用 X.Y 和 vX.Y。
+
+1. 发布机使用钥匙串里现有的 Timeglow Ed25519 密钥。公钥在 `UpdateInfo.plist`，签名账户名使用应用的 bundle ID。保管好签名密钥，换机时安全迁移，勿将私钥写入仓库。更新助手和应用还需使用同一 Apple 签名身份。
+2. 在仓库根目录运行 `bash scripts/package-release.sh ../outputs/Timeglow-X.Y`，指定尚未使用的目录。脚本使用 Xcode Release 配置，依次签名 Sparkle 辅助程序、框架和应用，生成 DMG 和 appcast.xml，并用应用公钥核对两份签名。
+3. 先创建 GitHub Release 草稿。将 `Timeglow-X.Y.dmg` 和 `appcast.xml` 一并上传，核对两者 SHA-256 后再设为最新稳定版。签名后不得直接编辑 XML。任何指向最新版本的 Release 都需提供这两个附件。
+4. 从公开地址下载两份附件，在仓库运行 `xcrun swift scripts/verify-update.swift UpdateInfo.plist 路径/appcast.xml 路径/Timeglow-X.Y.dmg`。确认应用内检查正常、自动更新仍默认关闭。
+
+当前发布脚本沿用 Apple Development 签名，未包含 Developer ID 公证流程。

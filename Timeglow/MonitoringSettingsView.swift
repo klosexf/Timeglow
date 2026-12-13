@@ -74,6 +74,7 @@ private struct SettingsOutline: ViewModifier {
 struct MonitoringSettingsView: View {
     let monitor: MonitoringController
     @ObservedObject var permissions: PermissionServices
+    @ObservedObject private var updates = AppUpdates.shared
     @ObservedObject var navigation: WorkspaceNavigation
     @State private var hoveredCategory: SettingsCategory?
     @State private var initialized = false
@@ -631,6 +632,45 @@ struct MonitoringSettingsView: View {
         }
     }
 
+    private var updateSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            fieldHeading("软件更新")
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    TimeglowBadge(size: 36)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Timeglow \(updates.version)").font(SettingsStyle.fieldLabel)
+                        if let reason = updates.unavailableReason {
+                            hint(reason)
+                        } else if let version = updates.pendingVersion {
+                            hint("发现新版本 \(version)")
+                        } else if let date = updates.lastCheck {
+                            hint("上次检查于 " + date.formatted(.dateTime.month().day().hour().minute()))
+                        } else {
+                            hint("尚未检查更新")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button("检查更新…") { updates.check() }
+                        .buttonStyle(.glass).disabled(!updates.canCheck)
+                        .accessibilityIdentifier("updates.check")
+                }
+                Divider().overlay(Graphite.line)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("自动更新").font(SettingsStyle.fieldLabel)
+                        hint(updates.automatic ? "每天检查并下载新版本，退出时安装。需要授权时会提示你。" : "仅在你点击「检查更新」时联网检查。")
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("自动更新", isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(.blue)
+                        .disabled(!updates.available)
+                        .accessibilityIdentifier("updates.automatic")
+                }
+            }.modifier(SettingsGroup())
+        }
+    }
+
     private var startupSettings: some View {
         VStack(alignment: .leading, spacing: SettingsStyle.sectionGap) {
             VStack(alignment: .leading, spacing: 18) {
@@ -656,7 +696,8 @@ struct MonitoringSettingsView: View {
                     Button("在访达中显示 ↗") { NSWorkspace.shared.activateFileViewerSelecting([monitor.databaseURL]) }
                 }
             }.modifier(SettingsGroup())
-            hint("关闭窗口后继续记录，可通过书签或菜单栏查看；退出 Timeglow 后停止记录。")
+            hint("关闭窗口后继续记录，可通过书签或菜单栏查看。退出 Timeglow 后停止记录。")
+            updateSettings
         }
     }
 

@@ -63,6 +63,7 @@ final class TimeglowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             NSApp.terminate(nil)
             return
         }
+        AppUpdates.shared.start(isDevelopment: monitor.isVerification)
         monitor.start()
         bookmarkWindows = BookmarkWindows(monitor: monitor, openWorkspace: { [weak self] in self?.presentWorkspace($0) })
         finishedLaunching = true
@@ -201,6 +202,7 @@ final class TimeglowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 }
 
 private struct MonitoringMenu: View {
+    @ObservedObject private var updates = AppUpdates.shared
     let monitor: MonitoringController
     let openWorkspace: (String) -> Void
     var body: some View {
@@ -212,6 +214,11 @@ private struct MonitoringMenu: View {
         Divider()
         Button("设置…") { openWorkspace("settings") }
         Button(monitor.isPaused ? "继续记录" : "暂停记录") { monitor.togglePause() }
+        Divider()
+        if updates.available {
+            Button(updates.pendingVersion.map { "查看更新 · \($0)…" } ?? "检查更新…") { updates.check() }
+                .disabled(!updates.canCheck)
+        }
         Divider()
         Button("退出 Timeglow") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

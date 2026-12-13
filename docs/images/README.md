@@ -10,3 +10,4 @@
 | `reminder-settings.png` | 用时与提醒 |
 | `reminder-window.jpg` | 独立提醒示意 |
 | `permissions.png` | 权限与计时 |
+| `software-update.png` | 启动与数据，自动更新初始关闭 |

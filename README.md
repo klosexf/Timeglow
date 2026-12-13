@@ -9,7 +9,7 @@ Timeglow 是一款原生 Mac 应用与网站用时管理工具。它自动记录
 
 你可以查看整台 Mac 的时间去向，也可以挑选几款应用和几个网站，为它们设置一个共用的每日限额。
 
-[下载 Timeglow 1.3](https://github.com/klosexf/Timeglow/releases/tag/v1.3) · 适用于 Apple Silicon Mac，要求 macOS 26.0 或更高版本。安装包使用 Apple Development 证书签名，未经 Apple 公证，首次打开可能受系统限制。
+[下载 Timeglow 1.4](https://github.com/klosexf/Timeglow/releases/tag/v1.4) · 适用于 Apple Silicon Mac，要求 macOS 26.0 或更高版本。安装包使用 Apple Development 证书签名，未经 Apple 公证，首次打开可能受系统限制。
 
 ![Timeglow 贴边书签与使用概览效果图，使用示例数据](docs/images/bookmark-overview.jpg)
 
@@ -112,11 +112,22 @@ Timeglow 提供两个相互关联的数字：
 
 网站按域名及其子域名归并，页面路径和查询参数不参与匹配。
 
+## 软件更新
+
+从 1.4 起，点击菜单栏的「检查更新…」，或打开「设置 → 启动与数据 → 软件更新」。发现新版后，可直接在应用内下载、安装并重新打开 Timeglow。
+
+**自动更新默认关闭。** 开启后，应用会每天检查更新，下载可用的新版本并在退出时安装。需要授权时会提示你。关闭后仍可随时手动检查。
+
+1.3 及更早版本需先通过 DMG 安装一次 1.4。安装前请退出旧版。正式版沿用原有本地记录和设置。
+
+![启动与数据中的软件更新设置，示例界面](docs/images/software-update.png)
+
 ## 数据与隐私
 
 - 使用记录保存在本机 SQLite 数据库中，无需注册账号。
 - 网站记录只保存域名，不保存网页正文、完整网址路径、查询参数或窗口标题。
 - 闲置判断使用距上次输入的时间，不读取键入内容。
+- 软件更新使用 [Sparkle](https://sparkle-project.org/) 从 GitHub Releases 获取签名清单和安装包。检查更新不会上传应用或网站使用记录。
 - 展开网站明细时，应用会按需向对应网站请求图标；请求不携带浏览器 Cookie 或登录凭据，图标缓存在本机。
 - 可在「启动与数据」中查看本地记录位置，或从统计页导出 CSV。
 
