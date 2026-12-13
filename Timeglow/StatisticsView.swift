@@ -26,19 +26,54 @@ enum UsageText {
 }
 
 private struct StatisticsCard: ViewModifier {
-    var compact: Bool
+    let compact: Bool
+    var height: CGFloat = 0
+
     func body(content: Content) -> some View {
-        content.frame(maxWidth: .infinity, alignment: .leading).padding(compact ? 12 : 16)
-            .background(Color(red: 0.18, green: 0.188, blue: 0.208), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Graphite.line, lineWidth: 1))
+        content.frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+            .padding(compact ? 14 : 20)
+            .groupSurface()
     }
 }
 
-private func cardHeading(_ title: String, _ note: String) -> some View {
+private func cardHeading(_ title: String, _ note: String = "") -> some View {
     HStack(alignment: .firstTextBaseline) {
-        Text(title).font(.system(size: 13, weight: .semibold))
-        Spacer(minLength: 6)
-        Text(note).font(.system(size: 11)).foregroundStyle(Graphite.muted)
+        Text(title).font(Graphite.section)
+        Spacer(minLength: 4)
+        if !note.isEmpty { Text(note).font(.system(size: 12)).foregroundStyle(Graphite.muted) }
+    }
+}
+
+private struct TimeMetric: View {
+    let label: String
+    let value: Double?
+    let note: String
+    let size: CGFloat
+    var color = Graphite.ink
+    var dot: Color?
+
+    var body: some View {
+        let reading = value.map(UsageText.time) ?? "—"
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Graphite.muted)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                ForEach(Array(reading.split(separator: " ").enumerated()), id: \.offset) { _, part in
+                    let unit = Int(part) == nil && part != "—"
+                    Text(part).font(.system(size: unit ? 15 : size, weight: unit ? .medium : .semibold, design: .rounded))
+                        .monospacedDigit().foregroundStyle(color.opacity(unit ? 0.82 : 1))
+                }
+            }
+            .frame(height: size * 1.25, alignment: .leading)
+            .lineLimit(1).minimumScaleFactor(0.62)
+            Text(note).font(.system(size: 11)).foregroundStyle(Graphite.muted)
+                .lineLimit(1).minimumScaleFactor(0.9)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label)，\(reading)，\(note)")
     }
 }
 
@@ -60,6 +95,7 @@ struct StatisticsView: View {
     @State private var parent: ReportDestination?
     @State private var showAll = false
     @State private var page = 0
+    @State private var hoveredDay: Date?
     private var period: ReportPeriod { navigation.period }
     private var anchor: Date { navigation.anchor }
     private var key: ReportRefreshKey { monitor.reportRefreshKey(period: period, anchor: anchor) }
@@ -74,50 +110,41 @@ struct StatisticsView: View {
     var body: some View {
         GeometryReader { geometry in
             let compact = geometry.size.width <= 900
-            let inset: CGFloat = 29
-            let width = max(0, geometry.size.width - 2 * inset)
+            let inset: CGFloat = compact ? 18 : 26
+            let gap: CGFloat = compact ? 11 : WorkspaceStyle.cardGap
+            let width = max(0, geometry.size.width - 2 * inset - gap)
             ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
-                    HStack(spacing: 12) {
-                        if let parent {
-                            Button { goBack(parent) } label: { Label(parent.period == .all ? "返回累计" : "返回周统计", systemImage: "arrow.left") }
-                                .buttonStyle(.plain).foregroundStyle(Graphite.muted)
-                        }
-                        Text("使用统计").font(.system(size: 25, weight: .semibold))
-                        Spacer()
-                        Button(action: exportCSV) { Label("导出 CSV", systemImage: "square.and.arrow.down") }
-                            .buttonStyle(WorkspaceActionButtonStyle()).disabled(loadedKey != key || displayed?.days.contains(where: \.hasRecord) != true)
-                    }
-                    HStack(spacing: 8) {
-                        PeriodControl(period: Binding(get: { period }, set: { destination in
-                            parent = nil; showAll = false; page = 0; navigation.period = destination
-                        }), overview: false).frame(width: 139)
-                        Spacer()
-                        if period != .all { arrow("上一周期", direction: -1) { move(-1) }.disabled(interval.start <= Calendar.current.startOfDay(for: displayed?.firstRecord ?? report?.firstRecord ?? Date())) }
-                        Label(period == .all && displayed == nil ? "累计" : UsageText.range(interval, period: period), systemImage: "calendar")
-                            .foregroundStyle(Graphite.muted)
-                        if period != .all {
-                            arrow("下一周期", direction: 1) { move(1) }.disabled(!canAdvance)
-                            if canAdvance { Button(period == .week ? "回到本周" : "回到今天") { navigation.anchor = Date(); page = 0 }.buttonStyle(.plain) }
-                        }
-                    }.font(.system(size: 12)).frame(minHeight: 30)
+                VStack(alignment: .leading, spacing: gap) {
+                    header(compact: compact)
                     if let report = displayed {
-                        metrics(report)
-                        HStack(alignment: .top, spacing: 14) {
-                            VStack(spacing: 14) {
-                                TrendCard(report: report, period: period, compact: compact)
+                        HStack(alignment: .top, spacing: gap) {
+                            VStack(spacing: gap) {
+                                VStack(alignment: .leading, spacing: compact ? 10 : 18) {
+                                    metrics(report, compact: compact)
+                                    Divider().opacity(0.55)
+                                    TrendCard(report: report, period: period, compact: compact)
+                                }.modifier(StatisticsCard(compact: compact, height: compact ? 228 : 306))
                                 rankings(report, compact: compact)
-                            }.frame(width: (width - 14) * 1.2 / 2.2)
-                            VStack(spacing: 14) {
+                            }.frame(width: width * (compact ? 0.56 : 0.57))
+                            VStack(spacing: gap) {
                                 CategoryCard(categories: report.categories, compact: compact)
+                                    .modifier(StatisticsCard(compact: compact, height: compact ? 228 : 306))
                                 quotas(report, compact: compact)
                             }.frame(maxWidth: .infinity)
                         }
                     } else if failedKey == key {
-                        VStack(alignment: .leading, spacing: 8) { Text("未能读取统计"); Text(reportError).foregroundStyle(Graphite.muted); Button("重新读取") { retry += 1 } }
-                            .modifier(StatisticsCard(compact: compact))
-                    } else { ProgressView("正在读取统计…").controlSize(.small) }
-                }.padding(.horizontal, inset).padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
+                        ContentUnavailableView {
+                            Label("未能读取统计", systemImage: "exclamationmark.triangle")
+                        } description: { Text(reportError) } actions: {
+                            Button("重新读取") { retry += 1 }
+                        }.modifier(StatisticsCard(compact: compact))
+                    } else {
+                        ProgressView("正在读取统计…").controlSize(.small)
+                            .frame(maxWidth: .infinity, minHeight: 220)
+                    }
+                }
+                .padding(.horizontal, inset).padding(.top, compact ? 10 : 16).padding(.bottom, compact ? 12 : 22)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .task(id: navigation.section == "statistics" ? ReadRequest(key: key, retry: retry) : nil) {
@@ -149,51 +176,91 @@ struct StatisticsView: View {
         if let date = Calendar.current.date(byAdding: .day, value: amount * (period == .week ? 7 : 1), to: anchor) { navigation.anchor = date; page = 0; showAll = false }
     }
     private func arrow(_ name: String, direction: Int, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: direction < 0 ? "chevron.left" : "chevron.right").frame(width: 20, height: 22) }
+        Button(action: action) { Image(systemName: direction < 0 ? "chevron.left" : "chevron.right").frame(width: 25, height: 28).contentShape(Rectangle()) }
             .buttonStyle(.plain).accessibilityLabel(name).help(name)
     }
 
-    private func metrics(_ report: UsageReport) -> some View {
-        let count = report.days.filter(\.hasRecord).count, total = report.summary.totalSeconds
-        let part = total > 0 ? UsageText.percent(report.summary.scopedSeconds / total * 100, rounded: true) : "—"
-        return HStack(spacing: 0) {
-            metric("计入额度", report.summary.scopedSeconds, count, "占全部用时 " + part)
-            Divider().padding(.horizontal, 18)
-            metric("全部应用用时", total, count, "网站已计入浏览器")
-            if period != .day {
-                Divider().padding(.horizontal, 18)
-                metric("日均使用", report.averageSeconds, count, "按有记录的 \(count) 天计算")
+    private func header(compact: Bool) -> some View {
+        HStack(spacing: compact ? 9 : 15) {
+            if let parent {
+                let name = parent.period == .all ? "返回累计" : "返回周统计"
+                Button { goBack(parent) } label: { Label(name, systemImage: "chevron.left") }
+                    .labelStyle(.iconOnly).buttonStyle(.glass).help(name)
             }
-        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
-    }
-    private func metric(_ label: String, _ seconds: Double, _ count: Int, _ note: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Graphite.muted)
-            if count == 0 { Text("—").font(.system(size: 30)) }
-            else {
-                let parts = UsageText.time(seconds).split(separator: " ")
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                        Text(part).font(.system(size: Int(part) == nil ? 16 : 30, weight: .medium)).monospacedDigit()
-                    }
+            Text("使用统计").font(Graphite.heading).fixedSize()
+            PeriodControl(period: Binding(get: { period }, set: { destination in
+                parent = nil; showAll = false; page = 0; navigation.period = destination
+            }), overview: false).frame(width: compact ? 154 : 172)
+
+            Spacer(minLength: 0)
+            if canAdvance {
+                Button(period == .week ? "回到本周" : "回到今天") { navigation.anchor = Date(); page = 0 }
+                    .buttonStyle(.plain).foregroundStyle(Graphite.link)
+            }
+            HStack(spacing: 4) {
+                if period != .all {
+                    arrow("上一周期", direction: -1) { move(-1) }
+                        .disabled(interval.start <= Calendar.current.startOfDay(for: displayed?.firstRecord ?? report?.firstRecord ?? Date()))
+                }
+                Text(period == .all && displayed == nil ? "累计" : UsageText.range(interval, period: period))
+                    .fontWeight(.medium).monospacedDigit().fixedSize()
+                if period != .all { arrow("下一周期", direction: 1) { move(1) }.disabled(!canAdvance) }
+            }
+            Button(action: exportCSV) {
+                if compact {
+                    Label("导出 CSV", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                } else {
+                    Label("导出 CSV", systemImage: "square.and.arrow.up")
                 }
             }
-            Text(count == 0 ? "此期间暂无记录" : note).font(.system(size: 11)).foregroundStyle(Graphite.muted)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.glass).controlSize(.large).help("导出当前周期的 CSV")
+            .disabled(loadedKey != key || displayed?.days.contains(where: \.hasRecord) != true)
+        }
+        .font(.system(size: compact ? 12 : 13)).frame(minHeight: 38)
+    }
+
+    private func metrics(_ report: UsageReport, compact: Bool) -> some View {
+        let count = report.days.filter(\.hasRecord).count
+        let total = report.summary.totalSeconds
+        let part = total > 0 ? UsageText.percent(report.summary.scopedSeconds / total * 100, rounded: true) : "—"
+        let size: CGFloat = compact ? 26 : 33
+        return HStack(spacing: compact ? 10 : 16) {
+            TimeMetric(label: "全部应用用时", value: count > 0 ? total : nil,
+                       note: count > 0 ? "网站已计入浏览器" : "此期间暂无记录", size: size, dot: Graphite.total)
+            TimeMetric(label: "其中计入额度", value: count > 0 ? report.summary.scopedSeconds : nil,
+                       note: "占全部用时 " + part, size: size, color: Graphite.safe, dot: Graphite.safe)
+            if period != .day {
+                TimeMetric(label: "日均使用", value: count > 0 ? report.averageSeconds : nil,
+                           note: "按有记录的 \(count) 天计算", size: size)
+            }
+        }
     }
 
     private func rankings(_ report: UsageReport, compact: Bool) -> some View {
         let apps = report.summary.applications
-        return VStack(alignment: .leading, spacing: 8) {
-            cardHeading("应用与网站排行", "按用时排序")
-            if apps.isEmpty { Text("此期间暂无应用记录").foregroundStyle(Graphite.muted).padding(.vertical, 18) }
-            else {
-                UsageRows(applications: showAll ? apps : Array(apps.prefix(4)), selectedApps: monitor.preferences.selectedApps, websiteRules: monitor.preferences.websites, addApplication: { monitor.addApplications([.init(bundleID: $0.id, name: $0.name)]) }, addWebsite: monitor.addWebsite)
+        return VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+            HStack {
+                cardHeading("应用与网站排行")
                 if apps.count > 4 {
-                    Button(showAll ? "收起排行" : "查看全部 \(apps.count) 个应用 ›") { showAll.toggle() }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Graphite.muted)
+                    Button { showAll.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text(showAll ? "收起排行" : "查看全部 \(apps.count) 个应用")
+                            Image(systemName: showAll ? "chevron.up" : "chevron.down").imageScale(.small)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Graphite.link)
                 }
             }
-        }.modifier(StatisticsCard(compact: compact))
+            if apps.isEmpty {
+                Label("此期间暂无应用记录", systemImage: "square.grid.2x2")
+                    .foregroundStyle(Graphite.muted).frame(maxWidth: .infinity, minHeight: 145)
+            } else {
+                UsageRows(applications: showAll ? apps : Array(apps.prefix(4)), dense: compact,
+                          selectedApps: monitor.preferences.selectedApps,
+                          websiteRules: monitor.preferences.websites,
+                          addApplication: { monitor.addApplications([.init(bundleID: $0.id, name: $0.name)]) },
+                          addWebsite: monitor.addWebsite)
+            }
+        }.modifier(StatisticsCard(compact: compact, height: compact ? 184 : 236))
     }
 
     private func quotas(_ report: UsageReport, compact: Bool) -> some View {
@@ -202,37 +269,103 @@ struct StatisticsView: View {
         let maxPage = max(0,(days.count-1)/pageSize)
         let end = max(0, days.count - min(page, maxPage)*pageSize)
         let visible = Array(days[max(0,end-pageSize)..<end])
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                cardHeading("每日额度", period == .all && maxPage > 0 ? "" : "每日 " + UsageText.time(Double(monitor.preferences.quotaMinutes*60)))
+        let recorded = days.filter(\.hasRecord)
+        let reached = recorded.filter { $0.percent >= 100 }.count
+        let limit = days.last?.quotaMinutes ?? monitor.preferences.quotaMinutes
+        let varyingLimits = days.contains { $0.quotaMinutes != limit }
+        return VStack(alignment: .leading, spacing: compact ? 10 : 16) {
+            HStack(spacing: 5) {
+                cardHeading("每日额度", varyingLimits ? "按当日限额" : "每日 " + UsageText.time(Double(limit*60)))
                 if period == .all && maxPage > 0 {
                     arrow("更早的额度记录", direction: -1) { page = min(maxPage, page+1) }.disabled(page >= maxPage)
                     arrow("较新的额度记录", direction: 1) { page = max(0,page-1) }.disabled(page == 0)
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach(visible) { day in quotaTile(day) }
+            if period == .day, let day = days.first {
+                dailyReading(day, compact: compact)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(recorded.isEmpty ? "—" : "\(reached)")
+                        .font(.system(size: compact ? 26 : 32, weight: .semibold, design: .rounded))
+                    Text("天达到限额").font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Text(recorded.isEmpty ? "暂无记录" : "共记录 \(recorded.count) 天")
+                        .font(.system(size: 12)).foregroundStyle(Graphite.muted)
+                }.accessibilityElement(children: .combine)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 8) {
+                    ForEach(visible) { day in quotaTile(day, compact: compact) }
+                }
+                Divider().opacity(0.6)
+                if let day = visible.first(where: { $0.date == hoveredDay && $0.hasRecord }) ?? visible.last(where: \.hasRecord) {
+                    HStack {
+                        Text(day.date, format: .dateTime.month().day())
+                        Text("已用 " + UsageText.time(day.scoped))
+                        Spacer(minLength: 0)
+                        Text(balance(day))
+                            .foregroundStyle(Graphite.state(percent: day.percent, preferences: monitor.preferences).1)
+                    }.font(.system(size: 12)).monospacedDigit().foregroundStyle(Graphite.muted)
+                } else {
+                    Text("此期间暂无额度记录").font(.system(size: 12)).foregroundStyle(Graphite.muted)
+                }
             }
-            Divider()
-            let recorded = days.filter(\.hasRecord)
-            Text(recorded.isEmpty ? "此期间暂无额度记录。" : "有记录 \(recorded.count) 天，\(recorded.filter { $0.percent >= 100 }.count) 天达到额度。").font(.system(size: 11)).foregroundStyle(Graphite.muted)
-        }.modifier(StatisticsCard(compact: compact))
+        }.modifier(StatisticsCard(compact: compact, height: compact ? 184 : 236))
     }
 
-    private func quotaTile(_ day: DailyUsage) -> some View {
+    private func balance(_ day: DailyUsage) -> String {
+        let delta = Double(day.quotaMinutes * 60) - day.scoped
+        if delta == 0 { return "额度已用尽" }
+        return (delta > 0 ? "剩余 " : "超出 ") + UsageText.time(abs(delta))
+    }
+
+    private func dailyReading(_ day: DailyUsage, compact: Bool) -> some View {
+        let state = Graphite.state(percent: day.percent, preferences: monitor.preferences)
+        let diameter: CGFloat = compact ? 106 : 134
+        return HStack(spacing: compact ? 16 : 26) {
+            QuotaRing(fraction: day.percent / 100, color: day.hasRecord ? state.1 : Graphite.muted, stroke: 12)
+                .frame(width: diameter, height: diameter)
+                .overlay {
+                    Text(day.hasRecord ? UsageText.percent(day.percent) : "—")
+                        .font(.system(size: compact ? 23 : 29, weight: .semibold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.55).frame(width: diameter - 32)
+                }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(day.hasRecord ? state.0 : "暂无记录").foregroundStyle(day.hasRecord ? state.1 : Graphite.muted)
+                if day.hasRecord {
+                    Text(balance(day)).font(.system(size: compact ? 17 : 21, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text("已用 " + UsageText.time(day.scoped)).foregroundStyle(Graphite.muted)
+                }
+            }.monospacedDigit()
+        }.frame(maxWidth: .infinity, minHeight: compact ? 149 : 190)
+    }
+
+    private func quotaTile(_ day: DailyUsage, compact: Bool) -> some View {
         let status = day.date > Date() ? "尚未到" : "无记录"
         let value = day.hasRecord ? UsageText.percent(day.percent) : "—"
+        let state = Graphite.state(percent: day.percent, preferences: monitor.preferences)
+        let color = day.hasRecord ? state.1 : Graphite.muted
+        let diameter: CGFloat = compact ? 27 : 34
         return Button {
             parent = .init(period: period, anchor: anchor, page: page)
             navigation.period = .day; navigation.anchor = day.date; page = 0; showAll = false
         } label: {
-            VStack(spacing: 4) {
-                Text(day.date, format: .dateTime.month(.twoDigits).day(.twoDigits)).font(.system(size: 10)).foregroundStyle(Graphite.muted)
-                Text(value).font(.system(size: 12, weight: .semibold)).foregroundStyle(day.hasRecord ? Graphite.state(percent: day.percent, preferences: monitor.preferences).1 : Graphite.muted)
-            }.monospacedDigit().frame(maxWidth: .infinity).frame(height: 43).background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 5))
-        }.buttonStyle(.plain).disabled(!day.hasRecord || period == .day)
-            .help(day.hasRecord ? UsageText.time(day.scoped) + " / " + UsageText.time(Double(day.quotaMinutes*60)) : status)
-            .accessibilityLabel(UsageText.day(day.date) + "，" + (day.hasRecord ? value : status))
+            VStack(spacing: compact ? 5 : 7) {
+                Text(day.date, format: .dateTime.month(.twoDigits).day(.twoDigits)).font(.system(size: 11)).foregroundStyle(Graphite.muted)
+                QuotaRing(fraction: day.percent/100, color: color, stroke: compact ? 4 : 5)
+                    .frame(width: diameter, height: diameter)
+                Text(value).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(color)
+            }
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.68)
+            .frame(maxWidth: .infinity).padding(.vertical, 5)
+            .background(.white.opacity(hoveredDay == day.date ? 0.085 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!day.hasRecord)
+            .onDisappear { if hoveredDay == day.date { hoveredDay = nil } }
+            .onHover { inside in
+                if inside && day.hasRecord { hoveredDay = day.date } else if hoveredDay == day.date { hoveredDay = nil }
+            }
+            .help(day.hasRecord ? UsageText.time(day.scoped) + " / " + UsageText.time(Double(day.quotaMinutes*60)) + "，查看当日统计" : status)
+            .accessibilityLabel(UsageText.day(day.date) + "，" + (day.hasRecord ? "\(value)，\(state.0)，\(balance(day))" : status))
     }
 
     private func exportCSV() {
@@ -257,34 +390,55 @@ struct StatisticsView: View {
 private struct CategoryCard: View {
     let categories: [UsageCategory]
     let compact: Bool
+    @State private var highlighted: String?
+
     var body: some View {
-        let diameter: CGFloat = compact ? 98 : 116
+        let diameter: CGFloat = compact ? 94 : 142
         let total = categories.reduce(0) { $0 + $1.seconds }
-        VStack(spacing: 8) {
+        let featured = categories.first(where: { $0.name == highlighted }) ?? categories.first
+        VStack(alignment: .leading, spacing: compact ? 7 : 12) {
             cardHeading("用途分类", "按应用归类")
-            HStack(spacing: compact ? 14 : 24) {
-                ZStack {
-                    if categories.isEmpty { Circle().strokeBorder(Graphite.line, lineWidth: 12) }
-                    else { Chart(categories) { category in
-                        SectorMark(angle: .value("用时", category.seconds), innerRadius: .ratio(0.76)).foregroundStyle(Graphite.categoryColor(category.name))
-                    } }
-                    VStack(spacing: 3) {
-                        Text(categories.first.map { UsageText.time($0.seconds) } ?? "—").font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                        Text(categories.first?.name ?? "无记录").font(.system(size: 11)).foregroundStyle(Graphite.muted)
-                    }.frame(width: diameter * 0.75)
-                }.frame(width: diameter, height: diameter)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(categories) { category in
-                        GridRow {
-                            Circle().fill(Graphite.categoryColor(category.name)).frame(width: 7, height: 7)
-                            Text(category.name)
-                            Text(UsageText.percent(category.seconds / max(total,1) * 100, rounded: true)).monospacedDigit().gridColumnAlignment(.trailing)
-                        }
+            ZStack {
+                if let featured {
+                    Chart(categories) { category in
+                        SectorMark(angle: .value("用时", category.seconds), innerRadius: .ratio(0.77),
+                                   angularInset: categories.count > 1 ? min(1.1, diameter * .pi * category.seconds / max(total, 1) * 0.18) : 0)
+                            .cornerRadius(3)
+                            .foregroundStyle(Graphite.categoryColor(category.name).gradient)
+                            .opacity(highlighted == nil || featured.id == category.id ? 1 : 0.46)
+                    }.accessibilityHidden(true)
+                    VStack(spacing: 2) {
+                        Text(UsageText.percent(featured.seconds / max(total,1) * 100, rounded: true))
+                            .font(.system(size: compact ? 20 : 28, weight: .semibold, design: .rounded))
+                        Text(featured.name).font(.system(size: compact ? 11 : 12)).foregroundStyle(Graphite.muted)
+                    }.accessibilityHidden(true)
+                } else {
+                    Circle().strokeBorder(Graphite.line, lineWidth: 12)
+                    Text("无记录").foregroundStyle(Graphite.muted)
+                }
+            }.frame(width: diameter, height: diameter).frame(maxWidth: .infinity)
+            if categories.isEmpty {
+                Text("有记录后显示各类占比").foregroundStyle(Graphite.muted).frame(maxWidth: .infinity)
+            }
+            VStack(spacing: 0) {
+                ForEach(categories) { category in
+                    HStack(spacing: 8) {
+                        Circle().fill(Graphite.categoryColor(category.name)).frame(width: 8, height: 8)
+                        Text(category.name)
+                        Spacer(minLength: 0)
+                        Text(UsageText.time(category.seconds)).foregroundStyle(Graphite.muted)
+                        Text(UsageText.percent(category.seconds / max(total,1) * 100, rounded: true))
+                            .fontWeight(.medium).frame(width: 46, alignment: .trailing)
                     }
-                    if categories.isEmpty { Text("有记录后显示各类占比") }
-                }.font(.system(size: compact ? 11 : 12)).foregroundStyle(Graphite.muted)
-            }.frame(maxWidth: .infinity, minHeight: compact ? 142 : 158)
-        }.modifier(StatisticsCard(compact: compact))
+                    .font(.system(size: compact ? 12 : 13)).monospacedDigit()
+                    .frame(height: compact ? 20 : 24).contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                    .onHover { inside in
+                        if inside { highlighted = category.id } else if highlighted == category.id { highlighted = nil }
+                    }
+                }
+            }
+        }.onChange(of: categories.map(\.id)) { highlighted = nil }
     }
 }
 
@@ -316,27 +470,40 @@ private struct TrendCard: View {
         let latest = buckets.lastIndex(where: { $0.date <= Date() && $0.hasRecord }) ?? 0
         let current = buckets.firstIndex(where: { $0.date == selected }) ?? latest
         let divisor: Double = period != .day && (buckets.map(\.total).max() ?? 0) >= 7200 ? 3600 : 60
-        let stride = period == .day ? 4 : max(1, Int(ceil(Double(slots.count)/7)))
-        VStack(alignment: .leading, spacing: 8) {
+        let stride = period == .day ? 4 : max(1, Int(ceil(Double(slots.count) / (monthly ? (compact ? 3 : 4) : 7))))
+        let peak = (buckets.map(\.total).max() ?? 0) / divisor
+        VStack(alignment: .leading, spacing: compact ? 6 : 9) {
             cardHeading("用时趋势", divisor == 3600 ? "小时" : "分钟")
-            HStack(spacing: 16) {
-                legend("全部用时", Graphite.accent.opacity(0.72))
-                legend("其中计入额度", Graphite.safe)
-            }
             Chart(Array(buckets.enumerated()), id: \.element.id) { index, point in
-                BarMark(x: .value("时段", String(index)), yStart: .value("起点",0), yEnd: .value("全部", point.total / divisor), width: .ratio(0.55))
-                    .foregroundStyle(Graphite.accent.opacity(0.72))
-                BarMark(x: .value("时段", String(index)), yStart: .value("起点",0), yEnd: .value("计入额度",point.scoped / divisor), width: .ratio(0.55))
-                    .foregroundStyle(Graphite.safe)
-            }.chartXScale(domain: slots)
+                BarMark(x: .value("时段", String(index)), yStart: .value("起点",0), yEnd: .value("全部", point.total / divisor), width: .ratio(period == .week ? 0.48 : 0.68))
+                    .cornerRadius(period == .week ? 5 : 2)
+                    .foregroundStyle(Graphite.total.gradient)
+                    .opacity(index == current ? 1 : 0.70)
+                    .accessibilityLabel(label(point.date, axis: false))
+                    .accessibilityValue(detail(point))
+                BarMark(x: .value("时段", String(index)), yStart: .value("起点",0), yEnd: .value("计入额度",point.scoped / divisor), width: .ratio(period == .week ? 0.48 : 0.68))
+                    .cornerRadius(period == .week ? 4 : 2)
+                    .foregroundStyle(Graphite.safe.gradient)
+                    .accessibilityHidden(true)
+            }
+                .chartYScale(domain: 0...max(1, ceil(peak)))
+                .chartXScale(domain: slots, range: .plotDimension(startPadding: period == .week ? 0 : monthly ? 32 : 14,
+                                                               endPadding: period == .week ? 0 : monthly ? 32 : 14))
                 .chartXAxis {
                     AxisMarks(values: slots.indices.compactMap { $0.isMultiple(of: stride) ? slots[$0] : nil }) { value in
                         if let key = value.as(String.self), let i = Int(key), buckets.indices.contains(i) {
-                            AxisValueLabel { Text(label(buckets[i].date, axis: true)).font(.system(size: 10)) }
+                            AxisValueLabel(collisionResolution: .disabled) {
+                                Text(label(buckets[i].date, axis: true))
+                                    .font(.system(size: 11)).fixedSize()
+                                    .foregroundStyle(i == current ? Graphite.ink : Graphite.muted)
+                            }
                         }
                     }
                 }.chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { AxisGridLine(); AxisValueLabel().font(.system(size: 10)) }
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [3, 3])).foregroundStyle(.white.opacity(0.15))
+                        AxisValueLabel().font(.system(size: 11)).foregroundStyle(Graphite.muted)
+                    }
                 }
                 .chartOverlay { proxy in GeometryReader { geometry in
                     Rectangle().fill(.clear).contentShape(Rectangle())
@@ -344,25 +511,26 @@ private struct TrendCard: View {
                             if case .active(let p) = phase { select(p, proxy, geometry, buckets) }
                         }.onTapGesture { p in select(p, proxy, geometry, buckets) }
                 } }
-                .frame(height: compact ? 115 : 136)
+                .frame(height: compact ? 91 : 128)
                 .focusable().onMoveCommand { direction in
                     guard !buckets.isEmpty, direction == .left || direction == .right else { return }
                     selected = buckets[max(0,min(buckets.count-1,current + (direction == .left ? -1 : 1)))].date
                 }.accessibilityLabel("用时趋势，左右方向键选择时段")
             if buckets.indices.contains(current) {
                 let p = buckets[current]
-                HStack(spacing: 7) { Text(label(p.date, axis: false)).fontWeight(.semibold); Text(detail(p)).foregroundStyle(Graphite.muted) }
-                    .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Text(label(p.date, axis: false)).fontWeight(.semibold)
+                    Text(detail(p)).foregroundStyle(Graphite.muted)
+                }
+                .font(.system(size: compact ? 11 : 12)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
             }
-        }.modifier(StatisticsCard(compact: compact))
+        }
     }
     private func select(_ p: CGPoint, _ proxy: ChartProxy, _ geometry: GeometryProxy, _ points: [UsageTrendPoint]) {
         guard let frame = proxy.plotFrame, geometry[frame].contains(p),
               let key = proxy.value(atX: p.x - geometry[frame].minX, as: String.self),
               let i = Int(key), points.indices.contains(i) else { return }
         selected = points[i].date
-    }
-    private func legend(_ text: String, _ color: Color) -> some View {
-        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8,height: 8); Text(text) }.font(.system(size: 11)).foregroundStyle(Graphite.muted)
     }
 }

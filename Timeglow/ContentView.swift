@@ -31,6 +31,7 @@ struct ContentView: View {
     let monitor: MonitoringController
     @ObservedObject var navigation: WorkspaceNavigation
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasOpenedSettings = false
 
     var body: some View {
@@ -54,6 +55,7 @@ struct ContentView: View {
                     .accessibilityHidden(navigation.section != "statistics")
                     .disabled(navigation.section != "statistics")
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: navigation.section)
             .onChange(of: navigation.section, initial: true) {
                 if navigation.section == "settings" { hasOpenedSettings = true }
             }
@@ -64,6 +66,7 @@ struct ContentView: View {
 struct UsageRows: View {
     let applications: [ApplicationUsage]
     var compact = false
+    var dense = false
     var selectedApps: Set<String> = []
     var websiteRules: [WebsiteRule] = []
     var addApplication: ((ApplicationUsage) -> Void)?
@@ -82,7 +85,7 @@ struct UsageRows: View {
                             .buttonStyle(.plain).accessibilityLabel((expanded.contains(usage.id) ? "收起" : "展开") + usage.name + "网站明细")
                     } else { Color.clear.frame(width: 14,height: 1).accessibilityHidden(true) }
                     row(usage, largest: largest)
-                }.frame(minHeight: compact ? 40 : 43)
+                }.frame(minHeight: dense ? 39 : compact ? 44 : 51)
                 if browser && expanded.contains(usage.id) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(usage.websites) { site in
@@ -101,16 +104,16 @@ struct UsageRows: View {
                         Text("网站用时已包含在浏览器内").font(.system(size: 11))
                     }.font(.system(size: 11)).monospacedDigit().foregroundStyle(Graphite.muted).padding(.leading,26).padding(.bottom,8)
                 }
-                Divider().opacity(0.65)
+                if usage.id != applications.last?.id { Divider().opacity(0.5).padding(.leading, compact || dense ? 57 : 61) }
             }
         }
     }
     private func row(_ usage: ApplicationUsage, largest: Double) -> some View {
-        HStack(spacing: 7) {
-            AppIcon(bundleID: usage.id).frame(width: 23, height: 23)
+        HStack(spacing: 10) {
+            AppIcon(bundleID: usage.id).frame(width: compact || dense ? 26 : 30, height: compact || dense ? 26 : 30)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Text(usage.name).font(.system(size: compact ? 12 : 13)).lineLimit(1)
+                    Text(usage.name).font(.system(size: 13, weight: .medium)).lineLimit(1).help(usage.name)
                     if let addApplication {
                         let selected = selectedApps.contains(usage.id)
                         ScopeAddButton(name: usage.name, selected: selected,
@@ -119,11 +122,11 @@ struct UsageRows: View {
                         }
                     }
                 }.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                SmoothQuotaBar(fraction: usage.seconds / max(1, largest), color: Graphite.accent).frame(maxWidth: compact ? 114 : 160)
+                SmoothQuotaBar(fraction: usage.seconds / max(1, largest), color: Graphite.total, height: 4)
             }.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(-1)
-            Spacer(minLength: 8)
-            Text(UsageText.time(usage.seconds)).font(.system(size: compact ? 11 : 12)).monospacedDigit().foregroundStyle(Graphite.muted).fixedSize()
+            Text(UsageText.time(usage.seconds)).font(.system(size: compact || dense ? 12 : 13)).monospacedDigit()
+                .foregroundStyle(Graphite.ink).fixedSize().frame(minWidth: compact || dense ? 78 : 92, alignment: .trailing)
         }
     }
 }
@@ -140,7 +143,7 @@ private struct ScopeAddButton: View {
         Group {
             if selected {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Graphite.muted)
+                    .foregroundStyle(Graphite.safe)
                     .accessibilityLabel("\(name)已添加到统计范围")
             } else {
                 Button {
@@ -265,7 +268,7 @@ final class ApplicationIconCache {
     func image(for bundleID: String) -> NSImage {
         if let cached = cache.object(forKey: bundleID as NSString) { return cached }
         let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil)!
-        // All call sites display at <=29pt: 64px preserves Retina detail.
+        // All call sites display at <=32pt: 64px preserves Retina detail.
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 256, bitsPerPixel: 32),

@@ -13,13 +13,13 @@ private struct ReminderNodeDraft: Identifiable, Equatable {
 private enum SettingsStyle {
     static let sectionGap: CGFloat = 20
     static let fieldHeight: CGFloat = 36
-    static let radius: CGFloat = 8
-    static let title = Font.system(size: 26, weight: .semibold)
-    static let sectionTitle = Font.system(size: 12, weight: .semibold)
-    static let fieldLabel = Font.system(size: 12, weight: .medium)
-    static let body = Font.system(size: 12)
-    static let caption = Font.system(size: 11)
-    static let metadata = Font.system(size: 11)
+    static let radius: CGFloat = 10
+    static let title = Graphite.heading
+    static let sectionTitle = Font.system(size: 14, weight: .semibold)
+    static let fieldLabel = Font.system(size: 13, weight: .medium)
+    static let body = Font.system(size: 13)
+    static let caption = Font.system(size: 12)
+    static let metadata = Font.system(size: 12)
 }
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
@@ -35,13 +35,20 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .reminders: return "bell"
-        case .scope: return "square.grid.2x2"
-        case .permissions: return "slider.horizontal.3"
-        case .startup: return "internaldrive"
+        case .reminders: return "bell.fill"
+        case .scope: return "square.grid.2x2.fill"
+        case .permissions: return "hand.raised.fill"
+        case .startup: return "internaldrive.fill"
         }
     }
-    var pageTitle: String { title }
+    var tint: Color {
+        switch self {
+        case .reminders: return .red
+        case .scope: return .blue
+        case .permissions: return .indigo
+        case .startup: return .gray
+        }
+    }
 }
 
 private struct SettingsGroup: ViewModifier {
@@ -49,30 +56,18 @@ private struct SettingsGroup: ViewModifier {
     var vertical: CGFloat = 16
     func body(content: Content) -> some View {
         content.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, horizontal).padding(.vertical, vertical)
-            .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Graphite.line, lineWidth: 1))
+            .groupSurface(radius: 16)
     }
 }
 
 private struct SettingsOutline: ViewModifier {
     var filled = true
+    var focused = false
+    var invalid = false
     func body(content: Content) -> some View {
         content
-            .background(filled ? Color.black.opacity(0.14) : Color.white.opacity(0.025), in: RoundedRectangle(cornerRadius: SettingsStyle.radius))
-            .overlay(RoundedRectangle(cornerRadius: SettingsStyle.radius).strokeBorder(Graphite.line, lineWidth: 1))
-    }
-}
-
-private struct SettingsButtonStyle: ButtonStyle {
-    var primary = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: primary ? 12 : 11, weight: primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Color(red: 0.12, green: 0.13, blue: 0.16) : Graphite.muted)
-            .padding(.horizontal, primary ? 20 : 11).padding(.vertical, primary ? 11 : 8)
-            .background(primary ? Graphite.accent : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(primary ? .clear : Graphite.line, lineWidth: 1))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .background(filled ? Color.black.opacity(0.18) : Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: SettingsStyle.radius))
+            .overlay(RoundedRectangle(cornerRadius: SettingsStyle.radius).strokeBorder(invalid ? Graphite.warning : focused ? Graphite.link : Graphite.line, lineWidth: invalid || focused ? 1.5 : 0.75))
     }
 }
 
@@ -80,6 +75,7 @@ struct MonitoringSettingsView: View {
     let monitor: MonitoringController
     @ObservedObject var permissions: PermissionServices
     @ObservedObject var navigation: WorkspaceNavigation
+    @State private var hoveredCategory: SettingsCategory?
     @State private var initialized = false
     @State private var draftKind = "percent"
     @State private var templatesVisible = false
@@ -135,27 +131,27 @@ struct MonitoringSettingsView: View {
         GeometryReader { geometry in
             let compact = geometry.size.width <= 900
             HStack(spacing: 0) {
-                settingsSidebar.frame(width: compact ? 161 : 189)
-                Rectangle().fill(Graphite.line.opacity(0.6)).frame(width: 1)
+                settingsSidebar.frame(width: compact ? 169 : 195)
+                    .padding(.leading, 12).padding(.vertical, 12)
                 VStack(spacing: 0) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: SettingsStyle.sectionGap) {
                             settingsHeading
                             categoryContent(compact: compact)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, compact ? 25 : 38).padding(.top, compact ? 23 : 27).padding(.bottom, 26)
+                            .padding(.horizontal, compact ? 22 : 32).padding(.top, 17).padding(.bottom, 26)
                     }.scrollIndicators(.automatic).id(category)
                     if category == .reminders {
-                        saveFooter.padding(.horizontal, compact ? 25 : 38).padding(.vertical, 8)
+                        saveFooter.padding(.horizontal, compact ? 22 : 32).padding(.vertical, 8)
                             .frame(minHeight: 60)
-                            .background(Color(red: 0.188, green: 0.196, blue: 0.212).opacity(0.94))
-                            .overlay(alignment: .top) { Rectangle().fill(Graphite.line).frame(height: 1) }
+                            .background(.bar)
+                            .overlay(alignment: .top) { Rectangle().fill(Graphite.line).frame(height: 0.5) }
                     }
                 }
             }
         }
-        .font(SettingsStyle.body).tint(Graphite.accent)
-        .buttonStyle(SettingsButtonStyle())
+        .font(SettingsStyle.body)
+        .buttonStyle(.bordered)
         .onAppear {
             guard !initialized else { return }
             initialized = true
@@ -187,33 +183,46 @@ struct MonitoringSettingsView: View {
     }
 
     private var settingsSidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 5) {
-                ForEach(SettingsCategory.allCases) { item in
-                    Button {
-                        NSApp.keyWindow?.makeFirstResponder(nil)
-                        category = item
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: item.icon).font(.system(size: 13)).frame(width: 17)
-                                .foregroundStyle(category == item ? Graphite.accent : Graphite.muted)
-                            Text(item.title).font(.system(size: 12, weight: category == item ? .medium : .regular))
-                            Spacer(minLength: 0)
-                        }.foregroundStyle(category == item ? Graphite.ink : Graphite.muted)
-                            .padding(.horizontal, 12).frame(height: 37)
-                            .background(category == item ? .white.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(category == item ? .isSelected : [])
+        VStack(spacing: 3) {
+            ForEach(SettingsCategory.allCases) { item in
+                let selected = category == item
+                let dirty = item == .reminders && isDirty
+                Button {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    category = item
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: item.icon).font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(item.tint.gradient, in: RoundedRectangle(cornerRadius: 6))
+                        Text(item.title).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        Spacer(minLength: 0)
+                        if dirty { Circle().fill(Graphite.warning).frame(width: 6, height: 6) }
+                    }
+                    .padding(.horizontal, 10).frame(height: 41)
+                    .background(.white.opacity(selected ? 0.125 : hoveredCategory == item ? 0.06 : 0),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityValue(dirty ? "有未保存的更改" : "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .onHover { inside in
+                    if inside { hoveredCategory = item } else if hoveredCategory == item { hoveredCategory = nil }
                 }
             }
             Spacer(minLength: 30)
-        }.padding(.horizontal, 13).padding(.top, 25).padding(.bottom, 25)
-            .frame(maxHeight: .infinity, alignment: .topLeading).background(.black.opacity(0.12))
+        }
+        .padding(8)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var settingsHeading: some View {
         HStack(alignment: .center, spacing: 20) {
-            Text(category.pageTitle).font(SettingsStyle.title).foregroundStyle(Graphite.ink)
+            Text(category.title).font(SettingsStyle.title).foregroundStyle(Graphite.ink)
             Spacer(minLength: 0)
             if category == .reminders {
                 HStack(spacing: 12) {
@@ -273,21 +282,21 @@ struct MonitoringSettingsView: View {
     private var quotaControl: some View {
         HStack(spacing: 10) {
             Button { changeQuota(by: -15) } label: {
-                Image(systemName: "minus").font(.system(size: 10)).frame(width: 24, height: 24)
-                    .overlay(Circle().strokeBorder(Graphite.line, lineWidth: 1))
+                Image(systemName: "minus").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28)
+                    .background(.white.opacity(0.085), in: Circle())
                     .contentShape(Circle())
             }.accessibilityLabel("每日限额减少 15 分钟")
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 TextField("每日合计用时限额", value: Binding(get: { monitor.preferences.quotaMinutes }, set: { value in
                     binding(\.quotaMinutes).wrappedValue = min(1440, max(1, value))
                 }), format: .number.grouping(.never))
-                    .textFieldStyle(.plain).font(.system(size: 29, weight: .regular)).monospacedDigit()
-                    .multilineTextAlignment(.trailing).frame(width: 72).accessibilityLabel("每日合计用时限额")
+                    .textFieldStyle(.plain).font(.system(size: 30, weight: .medium, design: .rounded)).monospacedDigit()
+                    .multilineTextAlignment(.trailing).frame(width: 82).accessibilityLabel("每日合计用时限额")
                 Text("分钟 / 天").font(SettingsStyle.metadata).foregroundStyle(Graphite.muted).fixedSize()
             }
             Button { changeQuota(by: 15) } label: {
-                Image(systemName: "plus").font(.system(size: 10)).frame(width: 24, height: 24)
-                    .overlay(Circle().strokeBorder(Graphite.line, lineWidth: 1))
+                Image(systemName: "plus").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28)
+                    .background(.white.opacity(0.085), in: Circle())
                     .contentShape(Circle())
             }.accessibilityLabel("每日限额增加 15 分钟")
         }.buttonStyle(.plain).foregroundStyle(Graphite.ink).fixedSize()
@@ -306,12 +315,16 @@ struct MonitoringSettingsView: View {
                     Label("已保存", systemImage: "checkmark")
                         .font(SettingsStyle.metadata).foregroundStyle(Graphite.safe)
                 } else {
-                    Text(isDirty ? "有未保存的提醒设置" : "没有待保存的更改").font(SettingsStyle.caption).foregroundStyle(Graphite.muted)
+                    Text(isDirty ? "提醒设置尚未保存" : "开关与限额即时生效，提醒方式、节点和文案需保存。")
+                        .font(SettingsStyle.caption).foregroundStyle(isDirty ? Graphite.warning : Graphite.muted)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button(action: saveReminderDraft) {
                 Text(saving ? "正在保存…" : "保存设置")
-            }.buttonStyle(SettingsButtonStyle(primary: true)).disabled(!isDirty || saving).opacity(isDirty && !saving ? 1 : 0.55)
+                    .fontWeight(.medium).padding(.horizontal, 12)
+            }.buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(!isDirty || saving)
+                .keyboardShortcut("s", modifiers: .command)
         }
     }
 
@@ -343,7 +356,7 @@ struct MonitoringSettingsView: View {
                         Button("添加应用…", action: addApplications)
                         Button("全选") { bulk = true }
                         Button("清空") { bulk = false }
-                    }.buttonStyle(.plain).font(SettingsStyle.caption).foregroundStyle(Graphite.muted)
+                    }.buttonStyle(.plain).font(SettingsStyle.caption).foregroundStyle(Graphite.link)
                 }
                 if applicationsExpanded {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading), count: 3), alignment: .leading, spacing: 0) {
@@ -361,11 +374,10 @@ struct MonitoringSettingsView: View {
                 } else {
                     Text(selectedAppNames).font(SettingsStyle.caption).foregroundStyle(Graphite.muted).fixedSize(horizontal: false, vertical: true)
                 }
-            }
+            }.modifier(SettingsGroup())
             if let scopeFeedback {
                 HStack { Text(scopeFeedback); if previousApps != nil || removedSite != nil { Button("撤销", action: undoScope) } }.font(SettingsStyle.caption)
             }
-            Divider().overlay(Graphite.line)
             VStack(alignment: .leading, spacing: 8) {
                 fieldHeading("网站", detail: "包含子域名", prominent: false)
                 if monitor.preferences.websites.isEmpty { hint("还没有添加网站") }
@@ -383,7 +395,7 @@ struct MonitoringSettingsView: View {
                             removedSite = site; previousApps = nil; scopeFeedback = "已移除 " + site.domain
                             value.websites.removeAll { $0.domain == site.domain }
                             monitor.updatePreferences(value)
-                        } label: { Image(systemName: "xmark").font(.system(size: 10)) }
+                        } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)).frame(width: 24, height: 24).contentShape(Rectangle()) }
                             .buttonStyle(.plain).accessibilityLabel("移除网站 \(site.domain)")
                     }.foregroundStyle(Graphite.muted).frame(minHeight: 35)
                         .overlay(alignment: .bottom) { Rectangle().fill(Graphite.line.opacity(0.6)).frame(height: 1) }
@@ -394,7 +406,7 @@ struct MonitoringSettingsView: View {
                     Button("添加", action: addWebsite).frame(height: SettingsStyle.fieldHeight)
                 }
                 if let websiteError { Text(websiteError).font(SettingsStyle.caption).foregroundStyle(Graphite.warning) }
-            }.padding(.top, 5)
+            }.modifier(SettingsGroup())
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 9) {
                     hint("应用与网站共用每日限额。同一时段只计一次。")
@@ -414,9 +426,9 @@ struct MonitoringSettingsView: View {
             monitor.updatePreferences(value)
         })) {
             HStack(spacing: 8) {
-                AppIcon(bundleID: app.bundleID).frame(width: 22, height: 22)
+                AppIcon(bundleID: app.bundleID).frame(width: 26, height: 26)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.name).font(SettingsStyle.body).lineLimit(1)
+                    Text(app.name).font(SettingsStyle.body).lineLimit(1).help(app.name)
                     if monitor.availableApplications.filter({ $0.name == app.name }).count > 1 {
                         Text(app.bundleID).font(SettingsStyle.caption).foregroundStyle(Graphite.muted).lineLimit(1).truncationMode(.middle).help(app.bundleID)
                     }
@@ -436,7 +448,7 @@ struct MonitoringSettingsView: View {
                     Graphite.warning.frame(width: max(0, (geometry.size.width - 6) * Double(spent - warning) / maximum))
                     Graphite.spent
                 }.clipShape(Capsule())
-            }.frame(height: 4)
+            }.frame(height: 6)
             HStack(spacing: 12) {
                 stateLabel("充足", color: Graphite.safe)
                 Spacer(minLength: 0)
@@ -469,18 +481,10 @@ struct MonitoringSettingsView: View {
     }
 
     private var reminderModePicker: some View {
-        HStack(spacing: 3) {
-            ForEach([("percent", "按限额比例"), ("minutes", "按使用时长")], id: \.0) { kind in
-                Button { draftKind = kind.0 } label: {
-                    Text(kind.1).font(SettingsStyle.caption)
-                        .foregroundStyle(draftKind == kind.0 ? Graphite.ink : Graphite.muted)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(draftKind == kind.0 ? .white.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(draftKind == kind.0 ? .isSelected : [])
-            }
-        }.padding(3).background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 7))
+        Picker("提醒方式", selection: $draftKind) {
+            Text("按限额比例").tag("percent")
+            Text("按使用时长").tag("minutes")
+        }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
     }
 
     private var reminderSettings: some View {
@@ -490,20 +494,20 @@ struct MonitoringSettingsView: View {
                 ForEach(activeNodeBinding) { $node in
                     HStack(spacing: 6) {
                         TextField("节点", text: $node.value).textFieldStyle(.plain).font(.system(size: 17)).monospacedDigit()
-                            .frame(width: max(22, CGFloat(node.value.count) * 11 + 3))
-                            .focused($focused, equals: .node(node.id)).accessibilityLabel("提醒节点")
+                            .frame(width: min(68, max(24, CGFloat(node.value.count) * 11 + 3)))
+                            .focused($focused, equals: .node(node.id)).accessibilityLabel(isPercent ? "提醒节点，百分比" : "提醒节点，分钟")
                         Text(isPercent ? "%" : "分钟").font(SettingsStyle.metadata).foregroundStyle(Graphite.muted).fixedSize()
                         Spacer(minLength: 0)
-                        Button { removeNode(node.id) } label: { Image(systemName: "xmark").font(.system(size: 9)) }
+                        Button { removeNode(node.id) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)).frame(width: 22, height: 26).contentShape(Rectangle()) }
                             .buttonStyle(.plain).foregroundStyle(Graphite.muted).accessibilityLabel("移除提醒节点 \(node.value)")
-                    }.padding(.horizontal, 10).frame(height: 36).modifier(SettingsOutline(filled: false))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(errorField == .node(node.id) ? Graphite.warning : .clear))
+                    }.padding(.horizontal, 10).frame(height: SettingsStyle.fieldHeight)
+                        .modifier(SettingsOutline(filled: false, focused: focused == .node(node.id), invalid: errorField == .node(node.id)))
                         .id(node.id)
                 }
             }
             HStack(spacing: 12) {
                 Button(action: addNode) { Label("添加节点", systemImage: "plus") }.focused($focused, equals: .addNode)
-                    .buttonStyle(.plain).font(SettingsStyle.caption).foregroundStyle(Graphite.accent)
+                    .buttonStyle(.plain).font(SettingsStyle.caption).foregroundStyle(Graphite.link)
                 Spacer(minLength: 0)
                 Text("每个节点每天提醒一次").font(SettingsStyle.metadata).foregroundStyle(Graphite.muted)
             }
@@ -513,17 +517,17 @@ struct MonitoringSettingsView: View {
     private var messageSettings: some View {
         VStack(alignment: .leading, spacing: 10) {
             fieldHeading("提醒文案")
-            TextEditor(text: $message).font(SettingsStyle.body).lineSpacing(4).scrollContentBackground(.hidden)
+            TextEditor(text: $message).accessibilityLabel("写给自己的一句话").font(SettingsStyle.body).lineSpacing(4).scrollContentBackground(.hidden)
                 .padding(.horizontal, 9).padding(.top, 8).padding(.bottom, 22).frame(height: 86)
-                .modifier(SettingsOutline())
+                .modifier(SettingsOutline(focused: focused == .message, invalid: errorField == .message || message.count > 80))
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(message.count) / 80").font(SettingsStyle.metadata).foregroundStyle(message.count > 80 ? Graphite.warning : Graphite.muted)
                         .padding(.trailing, 11).padding(.bottom, 7).allowsHitTesting(false)
-                }.accessibilityLabel("写给自己的一句话").focused($focused, equals: .message)
+                }.focused($focused, equals: .message)
             HStack(spacing: 12) {
-                Button { templatesVisible.toggle() } label: { Label("选择示例", systemImage: "plus") }
+                Button { templatesVisible.toggle() } label: { Label("选择示例", systemImage: "text.quote") }
                 if let oldMessage { Button("撤销替换") { message = oldMessage; self.oldMessage = nil; templateText = nil } }
-            }.buttonStyle(.plain).foregroundStyle(Graphite.muted)
+            }.buttonStyle(.plain).font(SettingsStyle.caption).foregroundStyle(Graphite.link)
             if templatesVisible {
                 ForEach(["先停一下，把时间留给今天真正想做的事。", "现在关掉它，去完成那件重要的事。"], id: \.self) { text in
                     Button(text) { oldMessage = message; templateText = text; message = text; templatesVisible = false }
@@ -544,8 +548,7 @@ struct MonitoringSettingsView: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(systemName: "timer").font(.system(size: 15)).foregroundStyle(Graphite.accent)
-                        .frame(width: 26, height: 26).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                    TimeglowBadge(size: 26)
                     Text("Timeglow").font(.system(size: 11, weight: .medium)).foregroundStyle(Graphite.muted)
                     Spacer()
                     Text("现在").font(SettingsStyle.metadata).foregroundStyle(Graphite.muted)
@@ -581,7 +584,7 @@ struct MonitoringSettingsView: View {
                         let allowed = monitor.browserPermissions[id] ?? .notRequested
                         let enabled = monitor.preferences.enabledBrowsers.contains(id)
                         HStack(spacing: 9) {
-                            AppIcon(bundleID: id).frame(width: 22, height: 22)
+                            AppIcon(bundleID: id).frame(width: 26, height: 26)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(BrowserReader.supported[id]!).font(SettingsStyle.fieldLabel)
                                 hint((enabled ? (allowed == .allowed ? "已开启采集" : "等待授权，尚未采集") : "采集已关闭") + " · " + allowed.label)
@@ -632,7 +635,7 @@ struct MonitoringSettingsView: View {
         VStack(alignment: .leading, spacing: SettingsStyle.sectionGap) {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 20) {
-                    Text("登录 Mac 时自动启动").font(SettingsStyle.fieldLabel)
+                    Label("登录 Mac 时自动启动", systemImage: "power").font(SettingsStyle.fieldLabel)
                     Spacer(minLength: 0)
                     if permissions.loginNeedsApproval { Text("待系统批准").foregroundStyle(Graphite.warning) }
                     else { Text(permissions.loginEnabled ? "已开启" : "已关闭").foregroundStyle(Graphite.muted); Toggle("登录 Mac 时自动启动", isOn: Binding(get: { permissions.loginEnabled }, set: { enabled in
@@ -646,8 +649,8 @@ struct MonitoringSettingsView: View {
                 Divider().overlay(Graphite.line)
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("本地记录").font(SettingsStyle.fieldLabel)
-                        hint("所有用时记录仅保存在这台 Mac 上")
+                        Label("本地记录", systemImage: "internaldrive").font(SettingsStyle.fieldLabel)
+                        hint("所有用时记录仅保存在这台 Mac 上").padding(.leading, 25)
                     }
                     Spacer(minLength: 0)
                     Button("在访达中显示 ↗") { NSWorkspace.shared.activateFileViewerSelecting([monitor.databaseURL]) }
@@ -670,7 +673,7 @@ struct MonitoringSettingsView: View {
     }
 
     private func stateLabel(_ title: String, color: Color) -> some View {
-        HStack(spacing: 5) { Circle().fill(color).frame(width: 5, height: 5); Text(title).font(SettingsStyle.metadata).foregroundStyle(Graphite.muted) }
+        HStack(spacing: 5) { Circle().fill(color).frame(width: 7, height: 7); Text(title).font(SettingsStyle.metadata).foregroundStyle(Graphite.muted) }
     }
 
     private func numberField(_ label: String, value: Binding<Int>, unit: String, range: ClosedRange<Int>) -> some View {

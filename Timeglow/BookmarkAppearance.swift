@@ -16,12 +16,18 @@ struct BookmarkFace: View {
     var recorded = true
     var scoped = true
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var right: Bool { side == "right" }
+    private var hasReading: Bool { recorded && scoped }
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: side == "right" ? 24 : 0,
-            bottomLeadingRadius: side == "right" ? 24 : 0,
-            bottomTrailingRadius: side == "left" ? 24 : 0,
-            topTrailingRadius: side == "left" ? 24 : 0
+            topLeadingRadius: right ? 22 : 0,
+            bottomLeadingRadius: right ? 22 : 0,
+            bottomTrailingRadius: right ? 0 : 22,
+            topTrailingRadius: right ? 0 : 22,
+            style: .continuous
         )
     }
 
@@ -29,45 +35,99 @@ struct BookmarkFace: View {
         let value = max(0, percent.isFinite ? percent : 0)
         let state = Graphite.state(percent: value, preferences: preferences)
         let status = paused ? "暂停" : !recorded ? "无记录" : !scoped ? "待选" : !preferences.notificationsEnabled ? "提醒关" : state.0
-        let orb = value >= Double(preferences.spentPercent) ? "spent" : value >= Double(preferences.warningPercent) ? "warning" : "safe"
-        let color = orb == "spent" ? Color(red: 241 / 255, green: 122 / 255, blue: 114 / 255)
-            : orb == "warning" ? Color(red: 1, green: 178 / 255, blue: 100 / 255)
-            : Color(red: 140 / 255, green: 205 / 255, blue: 154 / 255)
-        let filled = Int(ceil(Double(BookmarkLayout.tickCount) * min(1, value / 100)))
+        let color = hasReading && !paused ? state.1 : Graphite.muted
+        let filled = hasReading ? Int(ceil(Double(BookmarkLayout.tickCount) * min(1, value / 100))) : 0
+        let reading = value >= 1000 ? ">999%" : UsageText.percent(value)
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if !recorded || !scoped { Circle().fill(Graphite.muted.opacity(0.45)).frame(width: 9,height: 9).padding(.horizontal, 3) }
-                else if paused { Image(systemName: "pause.fill").font(.system(size: 11)).frame(width: 18, height: 20) }
-                else { Image(nsImage: BookmarkOrb.image(for: orb)).resizable().interpolation(.high).frame(width: status.count > 2 ? 16 : 20, height: 20) }
-                Text(status).font(.system(size: status.count > 2 ? 9 : 10)).fixedSize()
-            }.frame(height: 20)
-            VStack(spacing: 2) {
-                ForEach((0..<BookmarkLayout.tickCount).reversed(), id: \.self) { index in
-                    Rectangle().fill(index < filled ? color : Color.white.opacity(0.165))
-                        .frame(width: 15, height: 2)
-                }
-            }.padding(.top, 7)
-            VStack(spacing: 0) {
-                Text(!recorded || !scoped ? "—" : value >= 1000 ? ">999%" : UsageText.percent(value))
-                    .font(.custom("Menlo-Regular", size: value >= 1000 ? 12 : value >= 100 ? 14 : 16))
-                    .fixedSize().frame(height: 20)
-                Text(recorded && scoped ? "已用" : "今日").font(.custom("PingFangSC-Regular", size: 9)).frame(height: 12)
-            }.padding(.top, 8)
-            Spacer(minLength: 0)
+            symbol(value: value, color: color)
+                .frame(width: 24, height: 24)
+            Text(status)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(height: 14)
+            gauge(filled: filled, color: color)
+                .padding(.vertical, 8)
+            percentage(reading)
+            Text(hasReading ? "已用" : "今日")
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.white.opacity(contrast == .increased ? 1 : 0.67))
+                .frame(height: 13)
         }
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .offset(x: right ? 1 : -1, y: -1)
         .frame(width: BookmarkLayout.size.width, height: BookmarkLayout.size.height)
-        .foregroundStyle(Graphite.ink)
-        .background {
-            GraphiteGlass()
-                .overlay(Color(red: 37 / 255, green: 41 / 255, blue: 59 / 255).opacity(0.58))
-                .overlay(LinearGradient(colors: [.white.opacity(0.03), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
+        .foregroundStyle(.white)
+        .background { surface(color: color) }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.75))
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.60), .white.opacity(0.18), .white.opacity(0.095), .white.opacity(0.32)],
+                               startPoint: right ? .topLeading : .topTrailing, endPoint: right ? .bottomTrailing : .bottomLeading),
+                lineWidth: 0.75
+            )
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(status + "，" + (recorded ? UsageText.percent(value) : "暂无记录"))
+        .accessibilityLabel(status + "，" + (hasReading ? "今日已用 " + reading : "暂无额度读数"))
+    }
+
+    @ViewBuilder private func symbol(value: Double, color: Color) -> some View {
+        if paused || !hasReading {
+            Image(systemName: paused ? "pause.fill" : !recorded ? "clock" : "scope")
+                .font(.system(size: 13, weight: .medium))
+        } else {
+            let orb = value >= Double(preferences.spentPercent) ? "spent" : value >= Double(preferences.warningPercent) ? "warning" : "safe"
+            Image(nsImage: BookmarkOrb.image(for: orb))
+                .resizable().interpolation(.high)
+                .shadow(color: color.opacity(0.32), radius: 5)
+        }
+    }
+
+    private func gauge(filled: Int, color: Color) -> some View {
+        VStack(spacing: 1.5) {
+            ForEach((0..<BookmarkLayout.tickCount).reversed(), id: \.self) { index in
+                let major = (index + 1).isMultiple(of: 4)
+                let active = index < filled
+                let intensity = contrast == .increased ? 1 : 1 - Double(filled - 1 - index) * 0.025
+                Capsule()
+                    .fill(active ? color.opacity(intensity) : .white.opacity(major ? 0.26 : 0.165))
+                    .frame(width: major ? 20 : 13, height: 1.5)
+                    .shadow(color: active ? color.opacity(0.36) : .clear, radius: 2)
+            }
+        }
+    }
+
+    private func percentage(_ reading: String) -> some View {
+        let figure = hasReading ? String(reading.dropLast()) : "—"
+        let size: CGFloat = figure.count > 3 ? 12 : figure.count == 3 ? 15 : 19
+        return HStack(alignment: .firstTextBaseline, spacing: 0.4) {
+            Text(figure)
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+            if hasReading {
+                Text("%")
+                    .font(.system(size: figure.count >= 3 ? 10 : 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.84))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.90)
+        .frame(width: 42, height: 22)
+    }
+
+    @ViewBuilder private func surface(color: Color) -> some View {
+        if !reduceTransparency { GraphiteGlass() }
+        LinearGradient(colors: [
+            Color(red: 0.225, green: 0.245, blue: 0.29),
+            Color(red: 0.12, green: 0.13, blue: 0.16),
+            Color(red: 0.17, green: 0.18, blue: 0.218)
+        ], startPoint: right ? .topLeading : .topTrailing, endPoint: right ? .bottomTrailing : .bottomLeading)
+        .opacity(reduceTransparency ? 1 : 0.94)
+        RadialGradient(colors: [color.opacity(0.145), .clear],
+                       center: UnitPoint(x: right ? 0.52 : 0.48, y: 0.11), startRadius: 0, endRadius: 44)
+        LinearGradient(stops: [
+            .init(color: .white.opacity(0.08), location: 0),
+            .init(color: .clear, location: 0.12),
+            .init(color: .clear, location: 0.88),
+            .init(color: .white.opacity(0.045), location: 1)
+        ], startPoint: right ? .leading : .trailing, endPoint: right ? .trailing : .leading)
     }
 }
 

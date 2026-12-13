@@ -243,32 +243,41 @@ private struct OverviewPanel: View {
         let state = Graphite.state(percent: percent, preferences: monitor.preferences)
         let scoped = !monitor.preferences.selectedApps.isEmpty || monitor.preferences.websites.contains(where: \.enabled)
         let recorded = !monitor.summary.applications.isEmpty
+        let active = recorded && scoped
+        let color = active ? state.1 : Graphite.muted
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("使用概览").font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 8) {
+                Text("使用概览").font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Button { open("settings") } label: { Image(systemName: "gearshape") }.accessibilityLabel("设置")
-                Button(action: close) { Image(systemName: "xmark").frame(width: 24,height: 24) }.accessibilityLabel("收起概览")
-            }.buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(!recorded ? "今日所选用时" : !scoped ? "计入每日限额的项目" : used > limit ? "今日已超出限额" : "今日剩余限额")
-                    .font(.system(size: 12)).foregroundStyle(Graphite.muted)
-                HStack(alignment: .firstTextBaseline) {
-                    Text(!recorded ? "暂无记录" : !scoped ? "尚未选择" : used == limit ? "额度已用尽" : UsageText.time(abs(limit-used)))
-                        .font(.system(size: 31, weight: .medium)).monospacedDigit()
-                    Spacer()
-                    Text(monitor.isPaused ? "已暂停" : !monitor.preferences.notificationsEnabled ? "提醒已停用" : !scoped ? "待设置" : !recorded ? "待记录" : state.0)
-                        .font(.system(size: 11)).foregroundStyle(state.1)
+                Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel("收起概览")
+            }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(!recorded ? "今日所选用时" : !scoped ? "计入每日限额的项目" : used > limit ? "今日已超出限额" : "今日剩余限额")
+                            .font(.system(size: 12)).foregroundStyle(Graphite.muted)
+                        Text(!recorded ? "暂无记录" : !scoped ? "尚未选择" : used == limit ? "额度已用尽" : UsageText.time(abs(limit-used)))
+                            .font(.system(size: 29, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text(monitor.isPaused ? "已暂停" : !monitor.preferences.notificationsEnabled ? "提醒已停用" : !scoped ? "待设置" : !recorded ? "待记录" : state.0)
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(color)
+                    }
+                    Spacer(minLength: 0)
+                    QuotaRing(fraction: active ? percent/100 : 0, color: color, stroke: 8)
+                        .frame(width: 72, height: 72)
+                        .overlay {
+                            Text(active ? UsageText.percent(percent) : "—")
+                                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                .lineLimit(1).minimumScaleFactor(0.6).frame(width: 52)
+                                .accessibilityLabel(active ? "已用 " + UsageText.percent(percent) : "暂无比例")
+                        }
                 }
-                SmoothQuotaBar(fraction: percent/100, color: state.1)
-                HStack {
-                    Text(!recorded ? "产生第一条使用记录后显示限额进度。" : !scoped ? "已记录的应用仍可在下方查看。" : "所选已用 " + UsageText.time(used) + " / " + UsageText.time(limit))
-                    Spacer(); Text(recorded && scoped ? UsageText.percent(percent) : "—").monospacedDigit()
-                }.font(.system(size: 12)).foregroundStyle(Graphite.muted)
+                Text(!recorded ? "产生第一条使用记录后显示限额进度。" : !scoped ? "已记录的应用仍可在下方查看。" : "所选已用 " + UsageText.time(used) + " / " + UsageText.time(limit))
+                    .font(.system(size: 12)).foregroundStyle(Graphite.muted)
                 if !scoped { Button("选择应用或网站 →") { open("scope") }.buttonStyle(.link) }
                 else if monitor.isPaused { Button("继续记录 →", action: monitor.togglePause).buttonStyle(.link) }
-            }
-            Divider()
+            }.padding(14).groupSurface(radius: 16)
             PeriodControl(period: $period, overview: true)
             let ready = period == .day || loadedPeriod == period
             HStack {
@@ -284,8 +293,8 @@ private struct OverviewPanel: View {
             Divider()
             HStack {
                 Text("网站用时已包含在浏览器内").foregroundStyle(Graphite.muted); Spacer()
-                Button("查看统计 ↗") { open("statistics") }.buttonStyle(.plain)
-            }.font(.system(size: 11))
+                Button("查看统计 ↗") { open("statistics") }.buttonStyle(.plain).foregroundStyle(Graphite.link)
+            }.font(.system(size: 12))
         }.padding(17).foregroundStyle(Graphite.ink).background(GraphiteSurface())
             .task(id: monitor.reportRefreshKey(period: period, anchor: nil)) {
                 loadError = nil

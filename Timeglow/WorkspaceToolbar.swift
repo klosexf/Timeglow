@@ -2,9 +2,8 @@ import AppKit
 import SwiftUI
 
 enum WorkspaceStyle {
-    static let toolbarHeight: CGFloat = 55
-    static let pageInset: CGFloat = 28
-    static let cardGap: CGFloat = 14
+    static let toolbarHeight: CGFloat = 60
+    static let cardGap: CGFloat = 16
 }
 
 // This workspace is an AppKit-owned NSWindow. Handle titlebar background
@@ -17,8 +16,8 @@ final class WorkspaceWindow: NSWindow {
             let distanceFromTop = contentView.frame.maxY - location.y
             let width = contentView.bounds.width
             let outsideControls = location.x > 90
-                && abs(location.x - width / 2) > 104
-                && location.x < width - 196
+                && abs(location.x - width / 2) > 110
+                && location.x < width - 214
             if distanceFromTop > 3 && distanceFromTop < WorkspaceStyle.toolbarHeight && outsideControls {
                 performDrag(with: event)
                 return
@@ -31,6 +30,9 @@ final class WorkspaceWindow: NSWindow {
 struct WorkspaceToolbar: View {
     let monitor: MonitoringController
     @ObservedObject var navigation: WorkspaceNavigation
+
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: String {
         if monitor.isPaused { return "已暂停" }
@@ -46,18 +48,18 @@ struct WorkspaceToolbar: View {
             HStack(spacing: 0) {
                 WorkspaceWindowControls().frame(width: 54, height: WorkspaceStyle.toolbarHeight)
                 HStack(spacing: 8) {
-                    Text("Timeglow").font(.system(size: 15, weight: .semibold))
+                    Text("Timeglow").font(.system(size: 16, weight: .semibold))
                     if monitor.isVerification {
-                        Text("开发版").font(.system(size: 9)).foregroundStyle(Graphite.muted)
+                        Text("开发版").font(.system(size: 10, weight: .medium)).foregroundStyle(Graphite.muted)
                             .padding(.horizontal, 5).padding(.vertical, 2)
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Graphite.line, lineWidth: 1))
+                            .background(.white.opacity(0.075), in: Capsule())
                     }
                 }.padding(.leading, 16).allowsHitTesting(false)
                 Spacer(minLength: 0)
                 HStack(spacing: 13) {
                     HStack(spacing: 7) {
-                        Circle().fill(statusColor).frame(width: 6, height: 6)
-                        Text(status).font(.system(size: 11))
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
+                        Text(status).font(.system(size: 12))
                     }
                     .foregroundStyle(Graphite.muted)
                     .accessibilityElement(children: .ignore)
@@ -65,30 +67,29 @@ struct WorkspaceToolbar: View {
                     .help(monitor.state)
                     Button(action: monitor.togglePause) {
                         HStack(spacing: 6) {
-                            Image(systemName: monitor.isPaused ? "play.fill" : "pause")
+                            Image(systemName: monitor.isPaused ? "play.fill" : "pause.fill")
                                 .font(.system(size: 11, weight: .medium))
                             Text(monitor.isPaused ? "继续记录" : "暂停记录")
-                        }.frame(width: 74)
+                        }.frame(width: 79)
                     }
-                    .buttonStyle(WorkspaceActionButtonStyle(emphasized: monitor.isPaused))
+                    .buttonStyle(.glass).controlSize(.large)
+                    .foregroundStyle(monitor.isPaused ? Graphite.warning : Graphite.ink)
                     .accessibilityIdentifier("workspace.record-toggle")
                     .help(monitor.isPaused ? "恢复自动记录前台应用与已授权网站的用时。" : "暂停自动记录，已保存的统计仍可查看。")
                 }
             }
             HStack(spacing: 2) {
-                section("statistics", title: "使用统计", icon: "chart.bar")
+                section("statistics", title: "使用统计", icon: "chart.bar.fill")
                 section("settings", title: "设置", icon: "gearshape")
             }
             .padding(3)
-            .background(.black.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.025), lineWidth: 1))
+            .glassEffect(.regular, in: Capsule())
+            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: navigation.section)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("主导航")
         }
         .padding(.horizontal, 20)
         .frame(height: WorkspaceStyle.toolbarHeight)
-        .background(.white.opacity(0.018))
-        .overlay(alignment: .bottom) { Rectangle().fill(Graphite.line).frame(height: 1) }
         .accessibilityIdentifier("workspace.toolbar")
     }
 
@@ -97,10 +98,18 @@ struct WorkspaceToolbar: View {
         return Button { navigation.section = id } label: {
             HStack(spacing: 7) {
                 Image(systemName: icon).font(.system(size: 13))
-                Text(title).font(.system(size: 12))
-            }.frame(width: 90, height: 28)
+                Text(title).font(.system(size: 13, weight: selected ? .semibold : .medium))
+            }
+            .foregroundStyle(selected ? Graphite.ink : Graphite.muted)
+            .frame(width: 99, height: 32)
+            .background {
+                if selected {
+                    Capsule().fill(.white.opacity(0.16))
+                        .matchedGeometryEffect(id: "selection", in: selection)
+                }
+            }.contentShape(Capsule())
         }
-        .buttonStyle(WorkspaceSelectionButtonStyle(selected: selected))
+        .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("workspace.\(id)")
     }
@@ -109,59 +118,15 @@ struct WorkspaceToolbar: View {
 struct PeriodControl: View {
     @Binding var period: ReportPeriod
     let overview: Bool
-    @FocusState private var focus: ReportPeriod?
 
     var body: some View {
-        HStack(spacing: 2) {
+        Picker(overview ? "应用排行的统计周期" : "统计周期", selection: $period) {
             ForEach(ReportPeriod.allCases) { item in
-                Button {
-                    period = item
-                } label: {
-                    Text(overview && item != .all ? (item == .week ? "本周" : "今日") : item.title)
-                        .font(.system(size: 12)).frame(maxWidth: .infinity).frame(height: 24)
-                }.buttonStyle(WorkspaceSelectionButtonStyle(selected: item == period))
-                    .focused($focus, equals: item)
-                    .accessibilityAddTraits(item == period ? .isSelected : [])
+                Text(overview && item != .all ? (item == .week ? "本周" : "今日") : item.title)
+                    .tag(item)
             }
-        }.padding(2).background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Graphite.line, lineWidth: 1))
-            .accessibilityElement(children: .contain).accessibilityLabel(overview ? "应用排行的统计周期" : "统计周期")
-            .onMoveCommand { direction in
-                let items = ReportPeriod.allCases
-                guard focus != nil, let index = items.firstIndex(of: period), direction == .left || direction == .right else { return }
-                period = items[(index + (direction == .right ? 1 : items.count - 1)) % items.count]
-                focus = period
-            }
-    }
-}
-
-struct WorkspaceActionButtonStyle: ButtonStyle {
-    var emphasized = false
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 11))
-            .foregroundStyle(emphasized ? Graphite.warning : Graphite.ink.opacity(0.86))
-            .padding(.horizontal, 10).frame(height: 30)
-            .background((emphasized ? Graphite.warning : Color.white).opacity(configuration.isPressed ? 0.12 : hovering ? 0.075 : 0.028), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(emphasized ? Graphite.warning.opacity(0.24) : .white.opacity(hovering ? 0.15 : 0.09), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            .onHover { hovering = $0 }
-    }
-}
-
-struct WorkspaceSelectionButtonStyle: ButtonStyle {
-    let selected: Bool
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(selected ? Graphite.ink : Graphite.muted)
-            .background(.white.opacity(configuration.isPressed ? 0.13 : selected ? 0.16 : hovering ? 0.035 : 0), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(selected ? 0.035 : 0), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 5))
-            .onHover { hovering = $0 }
+        }
+        .labelsHidden().pickerStyle(.segmented).controlSize(.large)
     }
 }
 
